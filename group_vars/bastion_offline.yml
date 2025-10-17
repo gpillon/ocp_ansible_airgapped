@@ -1,0 +1,15 @@
+offline_disk: /mnt/airgap_disk
+mirror_root: /opt/ocp_mirror
+ocp_version: "4.18.24"
+local_repo_name: "ocp4/openshift4"
+local_registry: "{{ ansible_hostname }}.disco.local:8443"
+pull_secret: "{{ mirror_root }}/pull_secret.json"
+mirror_files: "{{ mirror_root }}/mirror_files"
+
+# DNS + altri servizi
+dns_zone: disco.local
+dns_ip: 192.168.69.6
+
+# Include configurazione DNS (opzionale, può essere sovrascritto)
+cluster_name: "ocp"
+base_domain: "disco.local"

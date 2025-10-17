@@ -1,0 +1,59 @@
+---
+# Playbook di test per verificare il caricamento delle variabili
+# Uso: ansible-playbook playbooks/test_vars.yml -i inventory_local.yml
+
+- name: Test variabili caricamento
+  hosts: bastion_offline
+  become: false
+  
+  tasks:
+    - name: Display tutte le variabili caricate
+      debug:
+        msg:
+          - "=== VARIABILI OPENSHIFT ==="
+          - "OCP Version: {{ ocp_version | default('NON DEFINITO') }}"
+          - "Mirror Root: {{ mirror_root | default('NON DEFINITO') }}"
+          - "Local Registry: {{ local_registry | default('NON DEFINITO') }}"
+          - ""
+          - "=== VARIABILI DNS ==="
+          - "Cluster Name: {{ cluster_name | default('NON DEFINITO') }}"
+          - "Base Domain: {{ base_domain | default('NON DEFINITO') }}"
+          - "Cluster Domain: {{ cluster_domain | default('NON DEFINITO') }}"
+          - "DNS Server IP: {{ dns_server_ip | default('NON DEFINITO') }}"
+          - ""
+          - "=== NODI CLUSTER ==="
+          - "Bootstrap: {{ bootstrap_node.name | default('NON DEFINITO') }} - {{ bootstrap_node.ip | default('NON DEFINITO') }}"
+          - "Numero Master: {{ master_nodes | length }}"
+          - "Numero Worker: {{ worker_nodes | length }}"
+          - ""
+          - "=== HOST INFO ==="
+          - "Hostname: {{ ansible_hostname }}"
+          - "Connection: {{ ansible_connection }}"
+          - "Python: {{ ansible_python_interpreter }}"
+    
+    - name: Verifica variabili critiche
+      assert:
+        that:
+          - ocp_version is defined
+          - cluster_name is defined
+          - base_domain is defined
+          - dns_server_ip is defined
+          - master_nodes is defined
+          - master_nodes | length > 0
+        fail_msg: "ERRORE: Alcune variabili critiche non sono definite. Controlla group_vars."
+        success_msg: "OK: Tutte le variabili critiche sono definite correttamente."
+    
+    - name: Test risoluzione cluster_domain
+      debug:
+        msg: "Cluster completo: {{ cluster_name }}.{{ base_domain }}"
+    
+    - name: Mostra master nodes
+      debug:
+        msg: "Master {{ item.name }}: {{ item.ip }}"
+      loop: "{{ master_nodes }}"
+    
+    - name: Mostra worker nodes
+      debug:
+        msg: "Worker {{ item.name }}: {{ item.ip }}"
+      loop: "{{ worker_nodes }}"
+

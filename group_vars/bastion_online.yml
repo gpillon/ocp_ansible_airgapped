@@ -1,0 +1,14 @@
+# Dove salvare tutto
+workdir: /opt/ocp_airgap
+external_disk: /mnt/airgap_disk
+
+# Versioni e parametri OCP
+ocp_version: "4.18.24"
+architecture: "x86_64"
+
+# Quay/Mirror registry
+quay_password: "<CHANGE_ME>"
+quay_hostname: "{{ ansible_hostname }}.local"
+pull_secret_path: "{{ workdir }}/pull_secret.json"
+local_repo_name: "ocp4/openshift4"
+removable_media_path: "{{ workdir }}/mirror_files"

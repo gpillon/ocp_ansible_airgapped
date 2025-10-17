@@ -1,0 +1,50 @@
+---
+- name: Mount external disk
+  mount:
+    path: "{{ offline_disk }}"
+    src: /dev/sdb1
+    fstype: xfs
+    state: mounted
+
+- name: Copy mirrored content locally
+  command: rsync -av {{ offline_disk }}/ {{ mirror_root }}/
+  args:
+    creates: "{{ mirror_root }}/mirror_files"
+
+- name: Install required packages from local repo
+  package:
+    name:
+      - podman
+      - nmstate
+      - httpd
+      - bind
+    state: present
+
+- name: Install mirror registry offline
+  command: >
+    ./mirror-registry install
+    --quayHostname {{ ansible_hostname }}.{{ dns_zone }}
+    --quayRoot '{{ mirror_root }}/mirror-registry/root'
+    --initPassword 'r3dh4t1!'
+    --verbose
+  args:
+    chdir: "{{ mirror_root }}/mirror-registry"
+
+- name: Upload mirrored images to registry
+  command: >
+    oc image mirror -a {{ pull_secret }}
+    --from-dir={{ mirror_files }}/mirror
+    "file://openshift/release:{{ ocp_version }}*"
+    {{ local_registry }}/{{ local_repo_name }}
+
+- name: Enable httpd and expose ISO
+  service:
+    name: httpd
+    state: started
+    enabled: true
+
+- name: Copy ISO to web dir
+  copy:
+    src: "{{ mirror_root }}/conf/agent.x86_64.iso"
+    dest: /var/www/html/agent.x86_64.iso
+    remote_src: true

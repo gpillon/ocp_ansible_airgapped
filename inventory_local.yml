@@ -1,0 +1,12 @@
+---
+# Inventory locale per esecuzione su localhost
+# Usa questo per eseguire i playbook direttamente sulla macchina corrente
+
+all:
+  children:
+    bastion_offline:
+      hosts:
+        localhost:
+          ansible_connection: local
+          ansible_python_interpreter: /usr/bin/python3
+

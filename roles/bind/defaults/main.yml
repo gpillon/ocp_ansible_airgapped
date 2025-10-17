@@ -1,0 +1,45 @@
+---
+# Configurazione DNS per OpenShift
+cluster_name: "ocp"
+base_domain: "disco.local"
+cluster_domain: "{{ cluster_name }}.{{ base_domain }}"
+
+# IP del server DNS
+dns_server_ip: "192.168.69.6"
+
+# Rete per reverse zone
+reverse_zone_network: "192.168.69"
+reverse_zone_cidr: "69.168.192.in-addr.arpa"
+
+# Nodi del cluster OpenShift
+bootstrap_node:
+  name: "bootstrap"
+  ip: "192.168.69.10"
+
+master_nodes:
+  - { name: "master-0", ip: "192.168.69.11" }
+  - { name: "master-1", ip: "192.168.69.12" }
+  - { name: "master-2", ip: "192.168.69.13" }
+
+worker_nodes:
+  - { name: "worker-0", ip: "192.168.69.21" }
+  - { name: "worker-1", ip: "192.168.69.22" }
+
+bastion_node:
+  name: "bastion"
+  ip: "192.168.69.6"
+
+# Load Balancer (può essere lo stesso bastion)
+lb_node:
+  name: "lb"
+  ip: "192.168.69.6"
+
+# Forwarders DNS esterni (per la fase online)
+dns_forwarders:
+  - "8.8.8.8"
+  - "8.8.4.4"
+
+# Directory per le zone
+bind_zones_dir: "/var/named"
+bind_config_dir: "/etc"
+

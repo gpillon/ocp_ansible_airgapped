@@ -1,0 +1,29 @@
+---
+# Inventory di esempio per OpenShift Airgap Setup
+# Personalizza secondo il tuo ambiente
+
+all:
+  children:
+    # Host per la fase di download (con connessione internet)
+    bastion_online:
+      hosts:
+        online-host:
+          ansible_host: 192.168.1.100
+          ansible_user: root
+          # ansible_ssh_private_key_file: ~/.ssh/id_rsa
+
+    # Host per la fase offline (ambiente disconnesso)
+    bastion_offline:
+      hosts:
+        offline-host:
+          ansible_host: 192.168.69.6
+          ansible_user: root
+          # ansible_ssh_private_key_file: ~/.ssh/id_rsa
+          
+          # Variabili specifiche per questo host
+          # Puoi anche definirle in group_vars/bastion_offline.yml
+
+      vars:
+        # Variabili comuni per tutti gli host offline
+        ansible_python_interpreter: /usr/bin/python3
+

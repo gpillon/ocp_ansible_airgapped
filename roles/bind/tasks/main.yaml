@@ -1,0 +1,78 @@
+---
+- name: Install BIND packages
+  package:
+    name:
+      - bind
+      - bind-utils
+    state: present
+
+- name: Configure BIND named.conf
+  template:
+    src: named.conf.j2
+    dest: "{{ bind_config_dir }}/named.conf"
+    owner: root
+    group: named
+    mode: '0640'
+    backup: yes
+  notify: restart named
+
+- name: Create forward zone file
+  template:
+    src: forward-zone.j2
+    dest: "{{ bind_zones_dir }}/{{ cluster_domain }}.zone"
+    owner: root
+    group: named
+    mode: '0640'
+  notify: restart named
+
+- name: Create reverse zone file
+  template:
+    src: reverse-zone.j2
+    dest: "{{ bind_zones_dir }}/{{ reverse_zone_cidr }}.zone"
+    owner: root
+    group: named
+    mode: '0640'
+  notify: restart named
+
+- name: Start and enable named service
+  service:
+    name: named
+    state: started
+    enabled: yes
+
+- name: Configure firewall for DNS
+  firewalld:
+    service: dns
+    permanent: yes
+    state: enabled
+    immediate: yes
+  when: ansible_facts.services['firewalld.service'] is defined
+
+- name: Configure /etc/resolv.conf to use local DNS
+  template:
+    src: resolv.conf.j2
+    dest: /etc/resolv.conf
+    mode: '0644'
+  when: configure_resolv_conf | default(true)
+
+- name: Verify DNS configuration
+  command: named-checkconf
+  changed_when: false
+
+- name: Verify forward zone
+  command: "named-checkzone {{ cluster_domain }} {{ bind_zones_dir }}/{{ cluster_domain }}.zone"
+  changed_when: false
+
+- name: Verify reverse zone
+  command: "named-checkzone {{ reverse_zone_cidr }} {{ bind_zones_dir }}/{{ reverse_zone_cidr }}.zone"
+  changed_when: false
+
+- name: Test DNS resolution for API
+  command: "dig @localhost api.{{ cluster_domain }} +short"
+  register: dns_test
+  changed_when: false
+
+- name: Display DNS test results
+  debug:
+    msg: "DNS resolution test for api.{{ cluster_domain }}: {{ dns_test.stdout }}"
+

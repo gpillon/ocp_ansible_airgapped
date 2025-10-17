@@ -1,0 +1,52 @@
+$TTL 1D
+@   IN SOA  {{ bastion_node.name }}.{{ cluster_domain }}. admin.{{ cluster_domain }}. (
+                    {{ ansible_date_time.epoch }}  ; serial
+                    1D      ; refresh
+                    1H      ; retry
+                    1W      ; expire
+                    3H )    ; minimum
+
+; Name servers
+@           IN NS       {{ bastion_node.name }}.{{ cluster_domain }}.
+
+; Bastion/DNS server
+{{ bastion_node.name }}         IN A        {{ bastion_node.ip }}
+
+; Load Balancer
+{{ lb_node.name }}              IN A        {{ lb_node.ip }}
+
+; Bootstrap node
+{{ bootstrap_node.name }}       IN A        {{ bootstrap_node.ip }}
+
+; Master nodes
+{% for master in master_nodes %}
+{{ master.name }}               IN A        {{ master.ip }}
+{% endfor %}
+
+; Worker nodes
+{% for worker in worker_nodes %}
+{{ worker.name }}               IN A        {{ worker.ip }}
+{% endfor %}
+
+; etcd servers (puntano ai master)
+{% for master in master_nodes %}
+etcd-{{ loop.index0 }}          IN A        {{ master.ip }}
+{% endfor %}
+
+; OpenShift API (punta al load balancer)
+api                             IN A        {{ lb_node.ip }}
+api-int                         IN A        {{ lb_node.ip }}
+
+; Wildcard per le applicazioni (punta al load balancer o infra nodes)
+*.apps                          IN A        {{ lb_node.ip }}
+
+; SRV records per etcd
+_etcd-server-ssl._tcp           IN SRV 0 10 2380 etcd-0.{{ cluster_domain }}.
+{% for master in master_nodes %}
+_etcd-server-ssl._tcp           IN SRV 0 10 2380 etcd-{{ loop.index0 }}.{{ cluster_domain }}.
+{% endfor %}
+
+; Registry locale (se su bastion)
+registry                        IN A        {{ bastion_node.ip }}
+quay                            IN A        {{ bastion_node.ip }}
+

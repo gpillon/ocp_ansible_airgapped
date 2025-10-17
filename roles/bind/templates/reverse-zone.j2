@@ -1,0 +1,30 @@
+$TTL 1D
+@   IN SOA  {{ bastion_node.name }}.{{ cluster_domain }}. admin.{{ cluster_domain }}. (
+                    {{ ansible_date_time.epoch }}  ; serial
+                    1D      ; refresh
+                    1H      ; retry
+                    1W      ; expire
+                    3H )    ; minimum
+
+; Name server
+@           IN NS       {{ bastion_node.name }}.{{ cluster_domain }}.
+
+; Bastion/DNS
+{{ bastion_node.ip.split('.')[-1] }}    IN PTR      {{ bastion_node.name }}.{{ cluster_domain }}.
+
+; Load Balancer
+{{ lb_node.ip.split('.')[-1] }}         IN PTR      {{ lb_node.name }}.{{ cluster_domain }}.
+
+; Bootstrap
+{{ bootstrap_node.ip.split('.')[-1] }}  IN PTR      {{ bootstrap_node.name }}.{{ cluster_domain }}.
+
+; Master nodes
+{% for master in master_nodes %}
+{{ master.ip.split('.')[-1] }}          IN PTR      {{ master.name }}.{{ cluster_domain }}.
+{% endfor %}
+
+; Worker nodes
+{% for worker in worker_nodes %}
+{{ worker.ip.split('.')[-1] }}          IN PTR      {{ worker.name }}.{{ cluster_domain }}.
+{% endfor %}
+

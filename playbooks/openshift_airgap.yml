@@ -1,0 +1,28 @@
+---
+- name: PHASE 1 - Download airgap content
+  hosts: bastion_online
+  become: true
+  vars_files:
+    - ../group_vars/bastion_online.yml
+  roles:
+    - role: download
+  tags: [download]
+
+- name: PHASE 2 - Offline install and setup
+  hosts: bastion_offline
+  become: true
+  vars_files:
+    - ../group_vars/bastion_offline.yml
+  roles:
+    - role: install
+  tags: [install]
+
+- name: PHASE 3 - Configure DNS (BIND) for OpenShift
+  hosts: bastion_offline
+  become: true
+  vars_files:
+    - ../group_vars/bastion_offline.yml
+    - ../group_vars/dns_config.yml
+  roles:
+    - role: bind
+  tags: [bind, dns]

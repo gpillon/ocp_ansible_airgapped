@@ -1,0 +1,11 @@
+---
+# Variabili per localhost quando si esegue in locale
+# Queste variabili vengono caricate quando si usa localhost nell'inventory
+
+# Importa le variabili da group_vars
+# (vengono automaticamente caricate se localhost appartiene al gruppo bastion_offline)
+
+# Se serve sovrascrivere qualcosa per localhost, fallo qui
+ansible_connection: local
+ansible_python_interpreter: /usr/bin/python3
+
