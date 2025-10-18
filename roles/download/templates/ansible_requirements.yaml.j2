@@ -1,0 +1,6 @@
+collections:
+{% for file in downloaded_collections.files %}
+  - source: {{ file.path }}
+    name: {{ file.path.split('/')[-1].replace('.tar.gz', '') }}
+    type: file
+{% endfor %}

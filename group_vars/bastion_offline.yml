@@ -6,9 +6,12 @@ local_registry: "{{ ansible_hostname }}.disco.local:8443"
 pull_secret: "{{ mirror_root }}/pull_secret.json"
 mirror_files: "{{ mirror_root }}/mirror_files"
 
+# Quay mirror registry
+quay_password: "redhat"
+
 # DNS + altri servizi
 dns_zone: disco.local
-dns_ip: 192.168.69.6
+mirror_hostname: "mirror-bastion"
 
 # Include configurazione DNS (opzionale, può essere sovrascritto)
 cluster_name: "ocp"

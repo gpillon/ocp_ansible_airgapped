@@ -1,14 +1,101 @@
-# Dove salvare tutto
+# Directory di lavoro principale
 workdir: /opt/ocp_airgap
-external_disk: /mnt/airgap_disk
 
 # Versioni e parametri OCP
 ocp_version: "4.18.24"
 architecture: "x86_64"
 
+# CoreOS (RHCOS) download
+download_coreos: true
+# Versione CoreOS - di solito "latest" per la versione OCP specifica
+coreos_version: "latest"
+# Quali immagini CoreOS scaricare (ISO è essenziale per bare metal)
+coreos_artifacts:
+  - iso              # ISO live per boot dei nodi
+  - rootfs           # Root filesystem
+  # - kernel           # Kernel per PXE boot (opzionale)
+  # - initramfs        # InitramFS per PXE boot (opzionale)
+  # - metal            # Immagine metal raw (opzionale)
+
 # Quay/Mirror registry
-quay_password: "<CHANGE_ME>"
+quay_password: "redhat"
 quay_hostname: "{{ ansible_hostname }}.local"
 pull_secret_path: "{{ workdir }}/pull_secret.json"
 local_repo_name: "ocp4/openshift4"
-removable_media_path: "{{ workdir }}/mirror_files"
+pull_secret_content: "{{ lookup('file', 'pull_secret.json') }}"
+
+# Pull Secret - Puoi definirlo in 2 modi:
+#
+# METODO 1 (preferito): Come stringa JSON diretta
+# Scarica da: https://console.redhat.com/openshift/install/pull-secret
+# Copia/incolla il contenuto qui (tutto su una riga o multilinea con |):
+#
+#pull_secret_content: '{"auths":{"cloud.openshift.com":{"auth":"xxx","email":"your@email.com"},"quay.io":{"auth":"xxx","email":"your@email.com"},"registry.connect.redhat.com":{"auth":"xxx","email":"your@email.com"},"registry.redhat.io":{"auth":"xxx","email":"your@email.com"}}}'
+#
+# Oppure in formato multilinea (più leggibile):
+#pull_secret_content: |
+#  {
+#    "auths": {
+#      "cloud.openshift.com": {
+#        "auth": "xxx",
+#        "email": "your@email.com"
+#      },
+#      "quay.io": {
+#        "auth": "xxx",
+#        "email": "your@email.com"
+#      },
+#      "registry.connect.redhat.com": {
+#        "auth": "xxx",
+#        "email": "your@email.com"
+#      },
+#      "registry.redhat.io": {
+#        "auth": "xxx",
+#        "email": "your@email.com"
+#      }
+#    }
+#  }
+#
+# METODO 2 (alternativa): Come file
+# Copia il file manualmente in {{ pull_secret_path }}
+
+# Operator mirroring (opzionale - rimuovi o personalizza)
+mirror_operators: true
+# Lista di operator packages da includere nel mirror
+# Personalizza questa lista secondo le tue necessità
+# NOTA: Verifica i nomi con: oc-mirror list operators --catalog=registry.redhat.io/redhat/redhat-operator-index:v4.18
+operator_packages:
+  - name: kubernetes-nmstate-operator
+  - name: local-storage-operator
+  - name: kubevirt-hyperconverged  
+  - name: metallb-operator
+  # Operator KubeVirt - usa i nomi corretti:
+  # - kubevirt-hyperconverged  # (senza -operator)
+  # Altri operator comuni disponibili:
+  # - advanced-cluster-management
+  # - odf-operator  # (ex ocs-operator)
+  # - openshift-gitops-operator
+  # - serverless-operator
+  # - servicemeshoperator
+  # - metallb-operator
+  # - node-observability-operator
+
+# Immagini aggiuntive da includere (opzionale)
+additional_images:
+  - registry.redhat.io/ubi8/ubi:latest
+  - registry.redhat.io/ubi9/ubi:latest
+  # Aggiungi altre immagini se necessario:
+  # - registry.redhat.io/rhel8/httpd-24:latest
+
+# Parallelismo per oc-mirror (opzionale - ottimizza velocità download)
+parallel_images: 8   # Numero di immagini da scaricare in parallelo
+parallel_layers: 10  # Numero di layer per immagine da scaricare in parallelo
+
+ansible_collections:
+  - ansible.posix
+  - ansible.netcommon
+  - community.okd
+  - community.general
+  - community.libvirt
+  - community.kubernetes
+  - kubevirt.core
+  - community.network

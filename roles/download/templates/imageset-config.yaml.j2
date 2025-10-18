@@ -1,0 +1,35 @@
+kind: ImageSetConfiguration
+apiVersion: mirror.openshift.io/v1alpha2
+mirror:
+  platform:
+    channels:
+    - name: stable-{{ ocp_version.split('.')[0] }}.{{ ocp_version.split('.')[1] }}
+      minVersion: {{ ocp_version }}
+      maxVersion: {{ ocp_version }}
+      type: ocp
+{% if mirror_operators | default(true) %}
+  operators:
+  - catalog: registry.redhat.io/redhat/redhat-operator-index:v{{ ocp_version.split('.')[0] }}.{{ ocp_version.split('.')[1] }}
+{% if operator_packages is defined and operator_packages | length > 0 %}
+    packages:
+{% for package in operator_packages %}
+    - name: {{ package.name }}
+{% endfor %}
+{% else %}
+    packages:
+    - name: kubernetes-nmstate-operator
+    - name: local-storage-operator
+    - name: kubevirt-hyperconverged  
+{% endif %}
+{% endif %}
+{% if additional_images is defined and additional_images | length > 0 %}
+  additionalImages:
+{% for image in additional_images %}
+  - name: {{ image }}
+{% endfor %}
+{% else %}
+  additionalImages:
+  - name: registry.redhat.io/ubi8/ubi:latest
+  - name: registry.redhat.io/ubi9/ubi:latest
+{% endif %}
+

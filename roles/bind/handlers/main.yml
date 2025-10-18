@@ -4,3 +4,18 @@
     name: named
     state: restarted
 
+- name: restart systemd-resolved
+  service:
+    name: systemd-resolved
+    state: restarted
+
+- name: restart networkmanager
+  service:
+    name: NetworkManager
+    state: restarted
+
+- name: restart dnsmasq
+  service:
+    name: dnsmasq
+    state: restarted
+

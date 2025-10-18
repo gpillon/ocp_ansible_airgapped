@@ -1,0 +1,46 @@
+---
+# Esempio di configurazione host-specific per online-host
+# 
+# Rinomina questo file in: host_vars/online-host.yml
+# 
+# Questo approccio è più sicuro perché il pull secret è specifico per host
+# e non viene condiviso nel repository.
+
+# Pull Secret (scaricalo da: https://console.redhat.com/openshift/install/pull-secret)
+# Incolla il contenuto JSON qui come stringa (verrà automaticamente salvato in file)
+#
+# OPZIONE 1: Tutto su una riga (copia direttamente da Red Hat console)
+#pull_secret_content: '{"auths":{"cloud.openshift.com":{"auth":"xxx","email":"your@email.com"},"quay.io":{"auth":"xxx","email":"your@email.com"},"registry.connect.redhat.com":{"auth":"xxx","email":"your@email.com"},"registry.redhat.io":{"auth":"xxx","email":"your@email.com"}}}'
+#
+# OPZIONE 2: Formato multilinea (più leggibile, usa | per preservare il formato)
+pull_secret_content: |
+  {
+    "auths": {
+      "cloud.openshift.com": {
+        "auth": "YOUR_AUTH_TOKEN_HERE",
+        "email": "your-email@example.com"
+      },
+      "quay.io": {
+        "auth": "YOUR_AUTH_TOKEN_HERE",
+        "email": "your-email@example.com"
+      },
+      "registry.connect.redhat.com": {
+        "auth": "YOUR_AUTH_TOKEN_HERE",
+        "email": "your-email@example.com"
+      },
+      "registry.redhat.io": {
+        "auth": "YOUR_AUTH_TOKEN_HERE",
+        "email": "your-email@example.com"
+      }
+    }
+  }
+
+# Oppure, se preferisci usare ansible-vault per maggiore sicurezza:
+# 1. Crea un file encrypted:
+#    ansible-vault create host_vars/online-host.yml
+#
+# 2. Incolla il contenuto sopra
+#
+# 3. Esegui il playbook con:
+#    ansible-playbook playbooks/openshift_airgap.yml -i inventory.yml --tags download --ask-vault-pass
+

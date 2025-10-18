@@ -1,0 +1,20 @@
+.project_summary
+PROJECT_STATUS.txt
+
+genisoimage 
+cloudinitiso
+
+# Protezione file sensibili
+**/pull_secret.json
+**/pull-secret.json
+host_vars/online-host.yml
+host_vars/offline-host.yml
+
+# File generati durante il download
+*.tar.gz
+*.tar.gz.sha256
+*.iso
+
+# Ansible temporary files
+*.retry
+.ansible/

@@ -9,7 +9,9 @@ all:
       hosts:
         online-host:
           ansible_host: 192.168.1.100
-          ansible_user: root
+          ansible_user: admin
+          ansible_ssh_private_key_file: ~/.ssh/id_rsa
+          ansible_password: password
           # ansible_ssh_private_key_file: ~/.ssh/id_rsa
 
     # Host per la fase offline (ambiente disconnesso)
@@ -17,7 +19,7 @@ all:
       hosts:
         offline-host:
           ansible_host: 192.168.69.6
-          ansible_user: root
+          ansible_user: admin
           # ansible_ssh_private_key_file: ~/.ssh/id_rsa
           
           # Variabili specifiche per questo host

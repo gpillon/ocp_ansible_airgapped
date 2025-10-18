@@ -48,12 +48,116 @@
     immediate: yes
   when: ansible_facts.services['firewalld.service'] is defined
 
-- name: Configure /etc/resolv.conf to use local DNS
-  template:
-    src: resolv.conf.j2
-    dest: /etc/resolv.conf
-    mode: '0644'
-  when: configure_resolv_conf | default(true)
+- name: Detect DNS management system
+  set_fact:
+    has_systemd_resolved: "{{ ansible_facts.services['systemd-resolved.service'] is defined }}"
+    has_dnsmasq: "{{ ansible_facts.services['dnsmasq.service'] is defined }}"
+    has_networkmanager: "{{ ansible_facts.services['NetworkManager.service'] is defined }}"
+
+- name: Check if resolv.conf is a symlink (systemd-resolved)
+  stat:
+    path: /etc/resolv.conf
+  register: resolv_conf_stat
+
+- name: Display DNS management detection
+  debug:
+    msg:
+      - "systemd-resolved detected: {{ has_systemd_resolved }}"
+      - "dnsmasq detected: {{ has_dnsmasq }}"
+      - "NetworkManager detected: {{ has_networkmanager }}"
+      - "resolv.conf is symlink: {{ resolv_conf_stat.stat.islnk | default(false) }}"
+
+# Configurazione per systemd-resolved
+- name: Configure systemd-resolved
+  when: 
+    - has_systemd_resolved
+    - configure_resolv_conf | default(true)
+  block:
+    - name: Configure /etc/systemd/resolved.conf
+      template:
+        src: systemd-resolved.conf.j2
+        dest: /etc/systemd/resolved.conf
+        mode: '0644'
+        backup: yes
+      notify: restart systemd-resolved
+
+    - name: Ensure systemd-resolved is running
+      service:
+        name: systemd-resolved
+        state: started
+        enabled: yes
+
+# Configurazione per NetworkManager
+- name: Configure NetworkManager DNS
+  when:
+    - has_networkmanager
+    - configure_resolv_conf | default(true)
+  block:
+    - name: Create NetworkManager conf.d directory
+      file:
+        path: /etc/NetworkManager/conf.d
+        state: directory
+        mode: '0755'
+
+    - name: Configure NetworkManager to use local DNS
+      template:
+        src: networkmanager-dns.conf.j2
+        dest: /etc/NetworkManager/conf.d/00-dns-bind.conf
+        mode: '0644'
+        backup: yes
+      notify: restart networkmanager
+
+    - name: Set DNS via nmcli for main connection
+      shell: |
+        PRIMARY_CONN=$(nmcli -t -f NAME connection show --active | head -1)
+        if [ -n "$PRIMARY_CONN" ]; then
+          nmcli connection modify "$PRIMARY_CONN" ipv4.dns "{{ dns_server_ip }}"
+          nmcli connection modify "$PRIMARY_CONN" ipv4.ignore-auto-dns yes
+          nmcli connection up "$PRIMARY_CONN"
+        fi
+      when: ansible_facts.services['NetworkManager.service'].state == 'running'
+      ignore_errors: yes
+
+# Configurazione per dnsmasq
+- name: Configure dnsmasq
+  when:
+    - has_dnsmasq
+    - configure_dnsmasq | default(false)
+  block:
+    - name: Configure dnsmasq to forward to BIND
+      template:
+        src: dnsmasq-bind.conf.j2
+        dest: /etc/dnsmasq.d/bind-forwarder.conf
+        mode: '0644'
+        backup: yes
+      notify: restart dnsmasq
+
+# Configurazione diretta resolv.conf (solo se non ci sono altri gestori)
+- name: Configure /etc/resolv.conf directly
+  when:
+    - configure_resolv_conf | default(true)
+    - not has_systemd_resolved
+    - not has_networkmanager
+  block:
+    - name: Backup existing resolv.conf
+      copy:
+        src: /etc/resolv.conf
+        dest: /etc/resolv.conf.backup
+        remote_src: yes
+        force: no
+
+    - name: Configure /etc/resolv.conf to use local DNS
+      template:
+        src: resolv.conf.j2
+        dest: /etc/resolv.conf
+        mode: '0644'
+        backup: yes
+
+    - name: Make resolv.conf immutable (prevent overwrites)
+      file:
+        path: /etc/resolv.conf
+        attributes: +i
+      when: make_resolv_immutable | default(false)
 
 - name: Verify DNS configuration
   command: named-checkconf

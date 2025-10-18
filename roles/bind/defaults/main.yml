@@ -43,3 +43,23 @@ dns_forwarders:
 bind_zones_dir: "/var/named"
 bind_config_dir: "/etc"
 
+# Gestione risoluzione DNS client
+# Rileva e configura automaticamente systemd-resolved, NetworkManager, dnsmasq
+configure_resolv_conf: true
+
+# Rendi resolv.conf immutabile (solo se gestione diretta, senza systemd-resolved/NM)
+make_resolv_immutable: false
+
+# Configura dnsmasq per forward a BIND (se presente)
+configure_dnsmasq: false
+
+# Comportamento con systemd-resolved
+# Se true, configura systemd-resolved per usare BIND
+# Se false, disabilita systemd-resolved e usa BIND direttamente
+use_systemd_resolved: true
+
+# Comportamento con NetworkManager
+# Se true, configura NetworkManager per usare BIND
+# Se false, configura resolv.conf direttamente
+use_networkmanager: true
+

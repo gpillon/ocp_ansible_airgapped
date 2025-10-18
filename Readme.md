@@ -6,6 +6,7 @@ Questo progetto Ansible automatizza il processo di download, installazione e con
 > - [QUICK_START.md](QUICK_START.md) - Comandi essenziali
 > - [WORKFLOW.md](WORKFLOW.md) - Diagramma del flusso di lavoro completo
 > - [EXAMPLE_RUN.md](EXAMPLE_RUN.md) - Esempio pratico di esecuzione completa
+> - [DNS_MANAGEMENT.md](DNS_MANAGEMENT.md) - Gestione DNS con systemd-resolved, NetworkManager, dnsmasq
 
 ## Descrizione
 
@@ -119,6 +120,23 @@ worker_nodes:
 
 Modifica `group_vars/bastion_online.yml` e `group_vars/bastion_offline.yml` per configurare versione OpenShift, path, registry, ecc.
 
+**Configurazione CoreOS (bastion_online.yml):**
+```yaml
+# CoreOS (RHCOS) download
+download_coreos: true              # Abilita/disabilita download CoreOS
+coreos_version: "latest"           # Versione CoreOS (di solito "latest")
+
+# Quali artifacts CoreOS scaricare
+coreos_artifacts:
+  - iso              # ISO live per boot dei nodi (ESSENZIALE per bare metal)
+  - rootfs           # Root filesystem (ESSENZIALE)
+  - kernel           # Kernel per PXE boot (opzionale)
+  - initramfs        # InitramFS per PXE boot (opzionale)
+  - metal            # Immagine metal raw (opzionale)
+```
+
+**Nota**: Per installazioni bare metal standard, bastano `iso` e `rootfs`. Gli altri artifacts sono utili per PXE boot o installazioni avanzate.
+
 ## Come usare
 
 ### Test configurazione variabili (opzionale ma consigliato)
@@ -143,16 +161,64 @@ ansible-playbook playbooks/openshift_airgap.yml -i inventory.yml --tags download
 ```
 
 Questo comando:
-- Scarica tutti i pacchetti e le dipendenze necessarie
-- Scarica le immagini container di OpenShift
-- Salva i file nella directory specificata
-- Prepara tutto il materiale per il trasferimento offline
+- Scarica tutti i pacchetti e le dipendenze necessarie (OpenShift CLI tools, oc-mirror, mirror-registry)
+- Scarica le immagini container di OpenShift e gli operatori con `oc-mirror`
+- Crea un archivio tar.gz completo in `/opt/ocp_airgap/ocp-airgap-<version>.tar.gz`
+- Genera un checksum SHA256 per verificare l'integrità
+
+**Struttura creata:**
+```
+/opt/ocp_airgap/
+├── mirror_files/              # Immagini container mirrorate
+├── clis/                      # OpenShift CLI tools + mirror-registry.tar.gz
+├── coreos/                    # 💿 Immagini CoreOS/RHCOS (ISO, rootfs, kernel, initramfs)
+├── pull_secret.json           # Red Hat pull secret
+├── imageset-config.yaml       # Configurazione oc-mirror
+├── TRANSFER_README.txt        # Istruzioni per il trasferimento
+├── ocp-airgap-4.18.24.tar.gz  # 📦 ARCHIVIO FINALE - Copia questo su USB!
+└── ocp-airgap-4.18.24.tar.gz.sha256  # Checksum per verifica
+```
+
+**Nota**: Il mirror registry rimane in formato tar.gz dentro `clis/` e verrà estratto sul bastion offline quando necessario.
+
+**Dopo il download:**
+Copia l'archivio su chiavetta USB/disco esterno:
+```bash
+cp /opt/ocp_airgap/ocp-airgap-4.18.24.tar.gz /mnt/usb/
+cp /opt/ocp_airgap/ocp-airgap-4.18.24.tar.gz.sha256 /mnt/usb/
+```
 
 ### Fase 2: Installazione (su macchina offline)
 
-Una volta trasferiti i file sulla macchina disconnessa, esegui il playbook con il tag `install`.
+Una volta trasferito l'archivio sulla macchina disconnessa:
 
-**IMPORTANTE**: Usa l'inventory locale `inventory_local.yml` invece di `-i localhost,` per assicurarti che le variabili vengano caricate correttamente:
+**1. Trasferisci l'archivio dalla chiavetta USB:**
+```bash
+# Monta la chiavetta (se non già montato)
+mkdir -p /mnt/usb
+mount /dev/sdb1 /mnt/usb
+
+# Copia l'archivio
+cp /mnt/usb/ocp-airgap-4.18.24.tar.gz /tmp/
+cp /mnt/usb/ocp-airgap-4.18.24.tar.gz.sha256 /tmp/
+
+# Verifica l'integrità
+cd /tmp
+sha256sum -c ocp-airgap-4.18.24.tar.gz.sha256
+```
+
+**2. Estrai l'archivio:**
+```bash
+# Crea la directory di destinazione
+mkdir -p /opt/ocp_airgap
+
+# Estrai l'archivio
+tar -xzf /tmp/ocp-airgap-4.18.24.tar.gz -C /opt/ocp_airgap/
+```
+
+**3. Esegui l'installazione:**
+
+**IMPORTANTE**: Usa l'inventory locale `inventory_local.yml` per caricare correttamente le variabili:
 
 ```bash
 ansible-playbook playbooks/openshift_airgap.yml -i inventory_local.yml --tags install
@@ -161,7 +227,7 @@ ansible-playbook playbooks/openshift_airgap.yml -i inventory_local.yml --tags in
 Questo comando:
 - Esegue l'installazione in locale sulla macchina disconnessa
 - Installa il registry locale (Quay/Mirror Registry)
-- Carica le immagini OpenShift nel registry locale
+- Carica le immagini OpenShift dal file system nel registry locale
 - Configura l'ambiente OpenShift
 - Carica automaticamente le variabili da `group_vars/bastion_offline.yml`
 
@@ -225,6 +291,15 @@ ansible-playbook playbooks/openshift_airgap.yml -i inventory.yml --tags install,
 ```
 
 ## Configurazione DNS Dettagliata
+
+> 📘 **Per una guida completa sulla gestione DNS con systemd-resolved, NetworkManager e dnsmasq:**
+> Vedi [DNS_MANAGEMENT.md](DNS_MANAGEMENT.md)
+
+Il role BIND **rileva automaticamente** quale sistema di gestione DNS è presente (systemd-resolved, NetworkManager, dnsmasq) e configura di conseguenza. Non devi preoccuparti dei dettagli - funziona out-of-the-box su:
+- ✅ Ubuntu/Debian (systemd-resolved)
+- ✅ RHEL/CentOS/Rocky Linux (NetworkManager)
+- ✅ Fedora (systemd-resolved + NetworkManager)
+- ✅ Sistemi legacy (gestione diretta resolv.conf)
 
 ### Record DNS creati
 
@@ -362,11 +437,62 @@ ansible-playbook playbooks/openshift_airgap.yml -i localhost, --connection=local
 
 ## Note Importanti
 
-- **Trasferimento file**: Assicurati di trasferire tutti i file scaricati dalla macchina online a quella offline prima di eseguire l'installazione
+- **Trasferimento file**: Un singolo archivio tar.gz contiene tutto il necessario. Copia solo quello dalla macchina online a quella offline tramite USB/disco esterno
+- **Verifica integrità**: Usa sempre il checksum SHA256 per verificare che l'archivio non sia corrotto durante il trasferimento
+- **Spazio disco**: Assicurati di avere abbastanza spazio:
+  - Macchina online: ~100-150 GB in `/opt/ocp_airgap` (per download + archivio)
+  - Macchina offline: ~100 GB in `/opt/ocp_airgap` (per l'archivio estratto)
+  - Registry offline: ~50-70 GB in `/opt/quay-root` (per il registry locale)
 - **Configurazione DNS**: Il DNS deve essere configurato PRIMA dell'installazione di OpenShift
 - **Persistenza DNS**: La configurazione di `/etc/resolv.conf` può essere sovrascritta da NetworkManager. Per renderla permanente, considera di usare NetworkManager o disabilitare il suo controllo su resolv.conf
 - **Firewall**: Assicurati che il firewall permetta il traffico DNS (porta 53 TCP/UDP)
 - **SELinux**: I file di zona devono avere il contesto SELinux corretto (`named_zone_t`)
+
+## Uso delle immagini CoreOS/RHCOS
+
+Dopo l'estrazione dell'archivio sul bastion offline, troverai le immagini CoreOS in `/opt/ocp_airgap/coreos/`:
+
+### Per installazione bare metal con ISO
+
+1. **Copia l'ISO su chiavetta/disco USB bootabile:**
+```bash
+# Identifica il device USB
+lsblk
+
+# Scrivi l'ISO su USB (ATTENZIONE: sostituisci /dev/sdX con il tuo device!)
+sudo dd if=/opt/ocp_airgap/coreos/rhcos-4.18-live.x86_64.iso of=/dev/sdX bs=4M status=progress
+sync
+```
+
+2. **Usa l'ISO per il boot dei nodi:**
+   - Bootstrap node
+   - Master nodes
+   - Worker nodes
+
+3. **Durante il boot, l'installazione utilizzerà automaticamente il rootfs** dalla directory coreos/
+
+### Per installazione con PXE boot
+
+Se usi PXE boot, copia i file necessari sul tuo server TFTP/HTTP:
+
+```bash
+# Crea directory HTTP per CoreOS
+sudo mkdir -p /var/www/html/rhcos
+
+# Copia i file necessari
+sudo cp /opt/ocp_airgap/coreos/rhcos-4.18-live-kernel-x86_64 /var/www/html/rhcos/
+sudo cp /opt/ocp_airgap/coreos/rhcos-4.18-live-initramfs.x86_64.img /var/www/html/rhcos/
+sudo cp /opt/ocp_airgap/coreos/rhcos-4.18-live-rootfs.x86_64.img /var/www/html/rhcos/
+
+# Configura il tuo server PXE per usare questi file
+```
+
+### Verifica versione CoreOS
+
+```bash
+# Controlla quale versione è stata scaricata
+ls -lh /opt/ocp_airgap/coreos/
+```
 
 ## Requisiti di rete per OpenShift
 

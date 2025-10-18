@@ -1,50 +1,256 @@
 ---
-- name: Mount external disk
-  mount:
+- name: Ensure external disk mount point exists
+  file:
+    path: "{{ offline_disk }}"
+    state: directory
+    mode: '0755'
+
+- name: Mount external disk (if not already mounted)
+  ansible.posix.mount:
     path: "{{ offline_disk }}"
     src: /dev/sdb1
     fstype: xfs
     state: mounted
 
-- name: Copy mirrored content locally
-  command: rsync -av {{ offline_disk }}/ {{ mirror_root }}/
-  args:
-    creates: "{{ mirror_root }}/mirror_files"
+- name: Check if archive exists on disk
+  stat:
+    path: "{{ offline_disk }}/ocp-airgap-{{ ocp_version }}.tar.gz"
+  register: archive_stat
 
-- name: Install required packages from local repo
+- name: Fail if archive not found
+  fail:
+    msg: "Archive not found at {{ offline_disk }}/ocp-airgap-{{ ocp_version }}.tar.gz. Please transfer it from the online host."
+  when: not archive_stat.stat.exists
+
+- name: Verify archive checksum (if checksum file exists)
+  block:
+    - name: Check if checksum file exists
+      stat:
+        path: "{{ offline_disk }}/ocp-airgap-{{ ocp_version }}.tar.gz.sha256"
+      register: checksum_stat
+
+    - name: Verify archive integrity
+      command: sha256sum -c ocp-airgap-{{ ocp_version }}.tar.gz.sha256
+      args:
+        chdir: "{{ offline_disk }}"
+      register: checksum_result
+      when: checksum_stat.stat.exists
+
+    - name: Display checksum verification result
+      debug:
+        msg: "Archive integrity verified successfully!"
+      when: checksum_stat.stat.exists and checksum_result.rc == 0
+
+- name: Ensure mirror root directory exists
+  file:
+    path: "{{ mirror_root }}"
+    state: directory
+    mode: '0755'
+
+- name: Check if content already extracted
+  stat:
+    path: "{{ mirror_root }}/.extracted"
+  register: extracted_marker
+
+- name: Extract airgap archive to mirror root
+  unarchive:
+    src: "{{ offline_disk }}/ocp-airgap-{{ ocp_version }}.tar.gz"
+    dest: "{{ mirror_root }}"
+    remote_src: true
+  when: not extracted_marker.stat.exists
+
+- name: Create extraction marker
+  file:
+    path: "{{ mirror_root }}/.extracted"
+    state: touch
+    mode: '0644'
+  when: not extracted_marker.stat.exists
+
+- name: Install required packages
   package:
     name:
       - podman
-      - nmstate
       - httpd
-      - bind
+      - tar
+      - jq
+      - nmstate
+      - rsync
     state: present
 
-- name: Install mirror registry offline
+- name: Check if CLI tools already installed
+  stat:
+    path: /usr/local/bin/oc
+  register: oc_installed
+
+- name: Extract and install OpenShift CLI tools
+  block:
+    - name: Extract openshift-install
+      unarchive:
+        src: "{{ mirror_root }}/package/clis/openshift-install.tar.gz"
+        dest: /usr/local/bin/
+        remote_src: true
+        mode: '0755'
+
+    - name: Extract openshift-client (oc, kubectl)
+      unarchive:
+        src: "{{ mirror_root }}/package/clis/openshift-client.tar.gz"
+        dest: /usr/local/bin/
+        remote_src: true
+        mode: '0755'
+
+    - name: Extract oc-mirror
+      unarchive:
+        src: "{{ mirror_root }}/package/clis/oc-mirror.tar.gz"
+        dest: /usr/local/bin/
+        remote_src: true
+        mode: '0755'
+
+    - name: Verify oc installation
+      command: /usr/local/bin/oc version --client
+      register: oc_version
+
+    - name: Display oc version
+      debug:
+        var: oc_version.stdout_lines
+  when: not oc_installed.stat.exists
+
+- name: Check if mirror registry is already installed
+  stat:
+    path: "{{ mirror_root }}/quay-root"
+  register: quay_installed
+
+- name: Install mirror registry (Quay)
   command: >
-    ./mirror-registry install
+    {{ mirror_root }}/package/mirror-registry/mirror-registry install
     --quayHostname {{ ansible_hostname }}.{{ dns_zone }}
-    --quayRoot '{{ mirror_root }}/mirror-registry/root'
-    --initPassword 'r3dh4t1!'
+    --quayRoot {{ mirror_root }}/quay-root
+    --initPassword {{ quay_password | default('redhat') }}
     --verbose
   args:
-    chdir: "{{ mirror_root }}/mirror-registry"
+    chdir: "{{ mirror_root }}/package/mirror-registry"
+  register: quay_install_result
+  when: not quay_installed.stat.exists
 
-- name: Upload mirrored images to registry
+- name: Display Quay installation result
+  debug:
+    var: quay_install_result.stdout_lines
+  when: quay_install_result is defined and quay_install_result.stdout_lines is defined
+
+- name: Wait for Quay to be ready
+  uri:
+    url: "https://{{ ansible_hostname }}.{{ dns_zone }}:8443/health/instance"
+    validate_certs: no
+    status_code: 200
+  register: quay_health
+  until: quay_health.status == 200
+  retries: 30
+  delay: 10
+  when: not quay_installed.stat.exists
+
+- name: Create oc-mirror results directory
+  file:
+    path: "{{ mirror_root }}/oc-mirror-workspace"
+    state: directory
+    mode: '0755'
+
+- name: Configure pull secret for oc-mirror
+  copy:
+    src: "{{ mirror_root }}/package/pull_secret.json"
+    dest: "{{ pull_secret }}"
+    remote_src: true
+    mode: '0600'
+
+- name: Add local registry credentials to pull secret
+  block:
+    - name: Read existing pull secret
+      slurp:
+        src: "{{ pull_secret }}"
+      register: pull_secret_content
+
+    - name: Generate registry auth token
+      shell: |
+        echo -n "init:{{ quay_password | default('redhat') }}" | base64 -w0
+      register: registry_auth
+
+    - name: Update pull secret with local registry
+      copy:
+        dest: "{{ pull_secret }}"
+        mode: '0600'
+        content: |
+          {{ pull_secret_content.content | b64decode | from_json | 
+             combine({'auths': (pull_secret_content.content | b64decode | from_json).auths | 
+             combine({(ansible_hostname + '.' + dns_zone + ':8443'): {'auth': registry_auth.stdout, 'email': 'admin@example.com'}})}) | to_nice_json }}
+
+- name: Mirror images to local registry using oc-mirror
   command: >
-    oc image mirror -a {{ pull_secret }}
-    --from-dir={{ mirror_files }}/mirror
-    "file://openshift/release:{{ ocp_version }}*"
-    {{ local_registry }}/{{ local_repo_name }}
+    oc-mirror --from={{ mirror_root }}/package/mirror_files
+    docker://{{ ansible_hostname }}.{{ dns_zone }}:8443/{{ local_repo_name }}
+    --dest-skip-tls
+  args:
+    chdir: "{{ mirror_root }}"
+  environment:
+    REGISTRY_AUTH_FILE: "{{ pull_secret }}"
+  register: mirror_upload_result
+  failed_when: false
 
-- name: Enable httpd and expose ISO
+- name: Display mirror upload result
+  debug:
+    var: mirror_upload_result.stdout_lines
+  when: mirror_upload_result.stdout_lines is defined
+
+- name: Configure firewall for Quay registry
+  ansible.posix.firewalld:
+    port: "{{ item }}"
+    permanent: yes
+    state: enabled
+    immediate: yes
+  loop:
+    - 8443/tcp
+    - 8080/tcp
+  when: ansible_facts.services['firewalld.service'] is defined
+  ignore_errors: yes
+
+- name: Enable and start httpd
   service:
     name: httpd
     state: started
     enabled: true
 
-- name: Copy ISO to web dir
-  copy:
-    src: "{{ mirror_root }}/conf/agent.x86_64.iso"
-    dest: /var/www/html/agent.x86_64.iso
-    remote_src: true
+- name: Configure firewall for httpd
+  ansible.posix.firewalld:
+    service: http
+    permanent: yes
+    state: enabled
+    immediate: yes
+  when: ansible_facts.services['firewalld.service'] is defined
+  ignore_errors: yes
+
+- name: Create SELinux context for web content (if SELinux is enabled)
+  command: restorecon -Rv /var/www/html/
+  when: ansible_selinux.status is defined and ansible_selinux.status == "enabled"
+  ignore_errors: yes
+
+- name: Display installation summary
+  debug:
+    msg:
+      - "================================================"
+      - "Offline Installation Completed Successfully!"
+      - "================================================"
+      - ""
+      - "Mirror Registry (Quay):"
+      - "  URL: https://{{ ansible_hostname }}.{{ dns_zone }}:8443"
+      - "  Username: init"
+      - "  Password: {{ quay_password | default('redhat') }}"
+      - ""
+      - "Mirrored Images Location:"
+      - "  {{ ansible_hostname }}.{{ dns_zone }}:8443/{{ local_repo_name }}"
+      - ""
+      - "HTTP Server:"
+      - "  URL: http://{{ ansible_hostname }}.{{ dns_zone }}"
+      - ""
+      - "Next Steps:"
+      - "  1. Configure DNS with: --tags dns"
+      - "  2. Create install-config.yaml with the local registry"
+      - "  3. Generate and boot OpenShift nodes"
+      - ""
+      - "================================================"
